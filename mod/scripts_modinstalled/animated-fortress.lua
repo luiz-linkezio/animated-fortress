@@ -5,7 +5,7 @@ animated-fortress
 ===============
 Tags: fort | graphics
 
-Animates every creature on the map. Usage: animated-fortress [status|on|off|demo]
+Animates every creature on the map, and liquids, weather, smoke and cave-ins. Usage: animated-fortress [status|on|off|demo]
 ``demo`` toggles a showcase: every creature in view performs an animation.
 ]====]
 local overlay = require('plugins.overlay')
@@ -13,6 +13,7 @@ local poses = reqscript('internal/animated/poses')
 local motions = reqscript('internal/animated/motions')
 local jobs = reqscript('internal/animated/jobs')
 local creatures = reqscript('internal/animated/creatures')
+local environment = reqscript('internal/animated/environment')
 
 local floor, max, min, abs = math.floor, math.max, math.min, math.abs
 local W, H, OX, OY = poses.W, poses.H, poses.OX, poses.OY
@@ -43,6 +44,8 @@ demo = demo or false          -- every visible creature performs an animation
 species = species or {}       -- race:caste -> {plan, swims, images the species is drawn with}
 unmatched = unmatched or {}   -- creature id -> true: on screen but its sprite was not recognised
 warned = warned or nil
+vermin_seen = vermin_seen or {}  -- map position and image -> tick it appeared there
+vermin_view = vermin_view or nil -- camera of the last frame: what a scroll reveals did not just arrive
 
 local function demo_list()
     local seen, list = {}, {'attack', 'shake'}
@@ -547,32 +550,54 @@ local function draw_unit(u, vp, tick, deadline, index)
     stats.drawn = stats.drawn + 1
 end
 
+---------------------------------------------------------------- liquids, weather, smoke, cave-ins
+
+local function tile_pixels(texpos)
+    local address = surface(texpos)
+    if not address then return nil end
+    local first, pixels = df.reinterpret_cast('uint32_t', address), {}
+    for i = 0, 1023 do pixels[i + 1] = first:_displace(i).value end
+    return pixels
+end
+
 ---------------------------------------------------------------- vermin
 
--- Vermin are not units: whatever image sits on their layer flutters in place.
+-- Vermin are not units: one that has just shown up on a tile has moved, and flutters for a moment.
+-- Like any creature, one that stays put stays still.
+local VERMIN_TICKS = 16
 local function draw_vermin(vp, tick, deadline)
-    local layer = vp.screentexpos_vermin
+    local layer, now = vp.screentexpos_vermin, {}
+    local x0, y0, z = df.global.window_x, df.global.window_y, df.global.window_z
+    local view = table.concat({x0, y0, z, vp.dim_x, vp.dim_y}, ',')
     for i = 0, vp.dim_x * vp.dim_y - 1 do
         local t = layer[i]
         if t > 0 then
-            -- each map tile out of step with its neighbours, whatever the camera shows
-            local frame = (floor(tick / 4) + df.global.window_x + floor(i / vp.dim_y) + df.global.window_y + i % vp.dim_y) % 4
-            local key = 'v' .. t .. ':' .. frame
-            local baked = frames[key]
-            if not baked and os.clock() <= deadline then
-                local address = surface(t)
-                if address then
-                    local canvas = {}
-                    for n = 1, W * H do canvas[n] = 0 end
-                    read_tile(address, canvas, OX, OY)
-                    baked = bake(sparse(creatures.vermin(canvas, frame), W, H, OX, OY), key, 0, 0)
+            -- keyed by map position, so scrolling the camera is not movement
+            local at = (x0 + floor(i / vp.dim_y)) .. ',' .. (y0 + i % vp.dim_y) .. ',' .. z .. ',' .. t
+            local since = vermin_seen[at]
+            if not since then since = view == vermin_view and tick or -VERMIN_TICKS end
+            now[at] = since
+            local age = tick - since
+            if age < VERMIN_TICKS then
+                local frame = floor(age / 4) % 4
+                local key = 'v' .. t .. ':' .. frame
+                local baked = frames[key]
+                if not baked and os.clock() <= deadline then
+                    local address = surface(t)
+                    if address then
+                        local canvas = {}
+                        for n = 1, W * H do canvas[n] = 0 end
+                        read_tile(address, canvas, OX, OY)
+                        baked = bake(sparse(creatures.vermin(canvas, frame), W, H, OX, OY), key, 0, 0)
+                    end
                 end
-            end
-            for _, tile in ipairs(baked or {}) do
-                if tile[1] == 0 and tile[2] == 0 then layer[i] = dfhack.textures.getTexposByHandle(tile[3]) end
+                for _, tile in ipairs(baked or {}) do
+                    if tile[1] == 0 and tile[2] == 0 then layer[i] = dfhack.textures.getTexposByHandle(tile[3]) end
+                end
             end
         end
     end
+    vermin_seen, vermin_view = now, view
 end
 
 local function render()
@@ -592,6 +617,12 @@ local function render()
         end
     end
     draw_vermin(vp, tick, deadline)
+    -- a cave-in makes everyone near it tremble
+    for _, c in ipairs(environment.draw(vp, tick, tile_pixels)) do
+        for _, u in ipairs(units) do
+            if abs(u.pos.x - c.x) <= 6 and abs(u.pos.y - c.y) <= 6 and u.pos.z == c.z then shake_unit(u.id, tick) end
+        end
+    end
 end
 
 ---------------------------------------------------------------- overlay and command
@@ -622,8 +653,9 @@ OVERLAY_WIDGETS = {animations=AnimatedOverlay}
 
 dfhack.onStateChange.animated_fortress = function(event)
     if event == SC_MAP_UNLOADED then
-        state, shapes, species, unmatched = {}, nil, {}, {}
+        state, shapes, species, unmatched, vermin_seen = {}, nil, {}, {}, {}
         drop_cache()
+        environment.reset()
     end
 end
 

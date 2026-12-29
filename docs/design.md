@@ -51,3 +51,24 @@ ter versão para o jogo. Se uma estrutura mudar, o mod deve se desligar com um a
   em `QUIET_ACTIONS`.
 - O "autosave 1" usado no testbed dá SIGSEGV dentro do jogo ao despausar **com e sem o mod**;
   `region6` é estável.
+
+## Fenômenos (`internal/animated/environment.lua` e `effects.lua`)
+
+| Fenômeno | O jogo já faz | O mod faz | Visto no jogo |
+|---|---|---|---|
+| Água | parada, sem movimento | ondulações que seguem a corrente (`liquid_flow`) | poça e rio |
+| Magma | parado | bolhas | sim |
+| Chuva e neve | não desenha nada | gotas e flocos em tiles a céu aberto | sim |
+| Fumaça, miasma, névoa, poeira | sprite parado | ondula o sprite | fumaça e miasma |
+| Desabamento | poeira | pedras e nuvem a partir do aviso `CAVE_COLLAPSE`; quem está perto treme | só com aviso simulado |
+| Fogo | já anima | nada | sim |
+
+- Ondulações e bolhas vão na camada `building_one` (acima do líquido, abaixo das criaturas); chuva,
+  neve e entulho em `high_flow`. Só onde a camada está vazia.
+- Arte própria; só lê o mapa e o clima.
+- Custo no pior caso (chuva, zoom todo afastado, 100x57 tiles): 2,2 a 2,7 ms/frame, FPS 115 → 106-110.
+- Não coberto: o que se vê por um buraco em andares de baixo (`lower_viewport`), cachoeira (não testada),
+  poeira de desabamento real.
+- Criaturas paradas sem fazer nada não se mexem (pedido do usuário); vermin só tremulam ao mudar
+  de tile.
+

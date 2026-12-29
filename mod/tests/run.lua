@@ -4,7 +4,7 @@ local function load(name)
     assert(loadfile('mod/scripts_modinstalled/internal/animated/' .. name .. '.lua', 't', env))()
     return env
 end
-local poses, motions, jobs, creatures = load('poses'), load('motions'), load('jobs'), load('creatures')
+local poses, motions, jobs, creatures, effects = load('poses'), load('motions'), load('jobs'), load('creatures'), load('effects')
 
 local missing, used = {}, {}
 for name in io.lines('mod/tests/job_names.txt') do
@@ -89,5 +89,25 @@ assert(flutter > 0)
 -- another humanoid's limbs are found by stretching the dwarf rectangles over its own outline
 local tall = poses.cut(beast, nil, {34, 40, 62, 63})
 assert(next(tall.head) and next(tall.foot_l) and next(tall.foot_r))
+
+-- every effect tile is a full 32x32, has something to show and changes from frame to frame
+local smoke = {}
+for i = 1, 1024 do smoke[i] = (i % 32 > 8 and i % 32 < 24 and i > 300 and i < 700) and 0xFF404040 + i % 7 or 0 end
+for name, make in pairs{
+    still=function(f) return effects.water(f, 0, 0) end, east=function(f) return effects.water(f, 1, 0) end,
+    south=function(f) return effects.water(f, 0, 1) end, magma=effects.magma,
+    rain=function(f) return effects.rain(f, 1) end, snow=function(f) return effects.snow(f, 2) end,
+    debris=effects.debris, billow=function(f) return effects.billow(smoke, f) end,
+} do
+    local shown, changes, last = 0, 0, nil
+    for f = 0, effects.FRAMES - 1 do
+        local tile = make(f)
+        assert(#tile == 1024, name)
+        for i = 1, 1024 do if tile[i] ~= 0 then shown = shown + 1 end end
+        for i = 1, 1024 do if last and tile[i] ~= last[i] then changes = changes + 1 break end end
+        last = tile
+    end
+    assert(shown > 0 and changes >= effects.FRAMES - 2, name .. ' does not move')
+end
 
 print(('ok: %d distinct motion+tool animations'):format(n))

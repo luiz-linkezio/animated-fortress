@@ -1,9 +1,15 @@
 # Animated Fortress
 
-A Dwarf Fortress (Steam) mod that animates every creature on the map. Humanoids walk, fight and work
+A Dwarf Fortress (Steam) mod that animates every creature on the map, and the weather and liquids
+around them. Humanoids walk, fight and work
 with moving arms, legs and tools; beasts step, flap, slither or squash according to the body the game
-gives them, so modded and generated creatures are covered too; vermin flutter. Visual only: it changes
-no raws and nothing in your save.
+gives them, so modded and generated creatures are covered too; vermin flutter when they move. A
+creature that is standing still and doing nothing stays still.
+
+Water ripples along its current, magma bubbles, rain and snow fall, smoke, miasma, mist and dust
+churn, and a cave-in drops rubble. (Fire is already animated by the game.)
+
+Visual only: it changes no raws and nothing in your save.
 
 **Status:** first test version. Tested on Linux only (DF 53.18, DFHack 53.18-r1).
 
