@@ -29,7 +29,8 @@ for c, cell in ipairs(CELLS) do CELL_AT[cell[2] * 3 + cell[1]] = c end
 enabled = enabled == nil and true or enabled
 state = state or {}           -- unit id -> movement and action memory
 frames = frames or {}         -- key -> {handles per cell}
-sources = sources or {}       -- signature -> {canvas, parts}
+sources = sources or {}       -- signature -> {parts}
+shapes = shapes or nil        -- weapon images
 tile_count = tile_count or 0
 stats = stats or {frames=0, baked=0, drawn=0, ms=0, worst=0}
 failed = failed or nil
@@ -68,7 +69,7 @@ local function drop_cache()
     for _, f in pairs(frames) do
         for _, h in pairs(f) do dfhack.textures.deleteHandle(h) end
     end
-    frames, sources, tile_count = {}, {}, 0
+    frames, sources, tile_count, shapes = {}, {}, 0, nil
 end
 
 ---------------------------------------------------------------- pixels
@@ -106,49 +107,63 @@ local function wield_page()
     end
 end
 
+local function alpha_of(address)
+    local first, shape = df.reinterpret_cast('uint32_t', address), {}
+    for i = 0, 1023 do
+        if first:_displace(i).value >= 0xFF000000 then shape[i] = true end
+    end
+    return shape
+end
+
+-- right-hand weapon images, read once: the left half sits beside the unit, the right half on it
+local function weapon_shapes()
+    if shapes then return shapes end
+    local page = wield_page()
+    if not page then return {} end
+    shapes = {}
+    local columns = page.page_dim_x
+    for index = 0, #page.texpos - 2 do
+        -- shortcut: right hand only (columns 0-5), add the left-hand columns if lefties matter
+        local column = index % columns
+        if column < 6 and column % 2 == 0 then
+            local a, b = surface(page.texpos[index]), surface(page.texpos[index + 1])
+            if a and b then
+                local left, right = alpha_of(a), alpha_of(b)
+                if next(left) then
+                    shapes[#shapes+1] = {{left, poses.grow(left)}, {right, poses.grow(right)}}
+                end
+            end
+        end
+    end
+    return shapes
+end
+
+local function dark(p) return p % 256 < 70 and floor(p / 256) % 256 < 70 and floor(p / 65536) % 256 < 70 end
+
 -- The held weapon is baked into the sprite. Its far half sits in the tile left of the unit:
--- find the WIELDABLES pair whose shape matches it, and claim the near half's pixels too.
+-- find the image whose shape matches it, and claim the near half's pixels too.
 local function weapon_mask(canvas)
-    local left, count = {}, 0
+    local seen, count = {}, 0
     for y = 0, 31 do
         for x = 0, 31 do
-            if canvas[(OY + y) * W + x + 1] >= 0xFF000000 then left[y * 32 + x], count = true, count + 1 end
+            if canvas[(OY + y) * W + x + 1] >= 0xFF000000 then seen[y * 32 + x], count = true, count + 1 end
         end
     end
     if count < 8 then return nil end
-    local page = wield_page()
-    if not page then return nil end
-    local columns = page.page_dim_x
-    local best, best_score = nil, 0.75
-    for index = 0, #page.texpos - 2 do
-        if index % columns % 2 == 0 and index % columns < 6 then  -- right hand pairs
-            local address = surface(page.texpos[index])
-            if address then
-                local first = df.reinterpret_cast('uint32_t', address)
-                local hit, extra = 0, 0
-                for i = 0, 1023, 3 do
-                    if first:_displace(i).value >= 0xFF000000 then
-                        if left[i] then hit = hit + 1 else extra = extra + 1 end
-                    end
-                end
-                local sampled = 0
-                for i = 0, 1023, 3 do if left[i] then sampled = sampled + 1 end end
-                local score = hit / max(1, sampled + extra)
-                if score > best_score then best, best_score = index, score end
-            end
-        end
+    local best, best_score = nil, 0.8
+    for _, shape in ipairs(weapon_shapes()) do
+        local score = poses.weapon_score(seen, shape[1][1], shape[1][2])
+        if score > best_score then best, best_score = shape, score end
     end
     if not best then return nil end
     local mask = {}
     for half = 0, 1 do
-        local address = surface(page.texpos[best + half])
-        if not address then return nil end
-        local first = df.reinterpret_cast('uint32_t', address)
-        for y = 0, 31 do
-            for x = 0, 31 do
-                local i = (OY + y) * W + half * 32 + x
-                if first:_displace(y * 32 + x).value >= 0xFF000000 and canvas[i + 1] >= 0xFF000000 then mask[i] = true end
-            end
+        local image, near = best[half + 1][1], best[half + 1][2]
+        for i in pairs(near) do
+            local at = (OY + floor(i / 32)) * W + half * 32 + i % 32
+            local p = canvas[at + 1]
+            -- on the body's own tile take only the image and its dark outline
+            if p >= 0xFF000000 and (half == 0 or image[i] or dark(p)) then mask[at] = true end
         end
     end
     return mask

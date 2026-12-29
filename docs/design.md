@@ -24,3 +24,11 @@ ter versão para o jogo. Se uma estrutura mudar, o mod deve se desligar com um a
 ## Testar
 `testbed/setup.sh` monta o ambiente isolado; `testbed/boot.sh 2` abre o autosave.
 `docker exec -w /t/game dfanim ./dfhack-run lua ...` controla o jogo.
+
+## Estado da verificação no jogo (Linux, DF 53.18, 2026-12-29)
+
+- Visto funcionando: deslizamento ao andar (para o norte), ataque com machado (modo demo), custo ~0,3 ms/frame.
+- `lively-fortress demo`: cada anão visível executa uma animação diferente, mesmo pausado.
+- Não visto: combate real, ofícios em jogo real, outras direções de caminhada, outras armas, zoom, Windows.
+- Arma reconhecida só na mão direita; o contorno de 1 px que o jogo desenha é aceito na comparação.
+- O "autosave 1" usado no testbed dá SIGSEGV dentro do jogo ao despausar **com e sem o mod**; `region6` é estável.

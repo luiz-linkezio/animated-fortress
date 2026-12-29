@@ -37,4 +37,13 @@ assert(diff > 0)
 assert(poses.mirror(poses.mirror(src))[2000] == src[2000])
 
 local n = 0 for _ in pairs(used) do n = n + 1 end
+-- a weapon image matches itself wearing the game's outline, and not an unrelated shape
+local blade = {}
+for y = 10, 17 do for x = 28, 31 do blade[y * 32 + x] = true end end
+local outlined = poses.grow(blade)
+assert(poses.weapon_score(outlined, blade, outlined) > 0.99, 'outlined weapon must match')
+local beard = {}
+for y = 19, 26 do for x = 25, 31 do beard[y * 32 + x] = true end end
+assert(poses.weapon_score(beard, blade, outlined) < 0.2, 'unrelated pixels must not match')
+
 print(('ok: %d distinct motion+tool animations'):format(n))

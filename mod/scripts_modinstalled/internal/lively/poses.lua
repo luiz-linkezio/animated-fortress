@@ -14,6 +14,28 @@ local ORDER = {'hand_r', 'leg_r', 'foot_r', 'leg_l', 'foot_l', 'torso', 'head', 
 
 local function alpha(p) return floor(p / 0x1000000) end
 
+-- Held weapons. A shape is a 32x32 alpha mask (keys 0..1023). `grow` adds the one-pixel
+-- outline the game draws around a composed sprite.
+function grow(shape)
+    local near = {}
+    for i in pairs(shape) do
+        local x, y = i % 32, math.floor(i / 32)
+        for ny = math.max(0, y - 1), math.min(31, y + 1) do
+            for nx = math.max(0, x - 1), math.min(31, x + 1) do near[ny * 32 + nx] = true end
+        end
+    end
+    return near
+end
+
+-- 0..1: how much of the weapon image is on screen, times how much of the screen it explains
+function weapon_score(seen, shape, near)
+    local total, found, count, explained = 0, 0, 0, 0
+    for i in pairs(shape) do total = total + 1; if seen[i] then found = found + 1 end end
+    for i in pairs(seen) do count = count + 1; if near[i] then explained = explained + 1 end end
+    if total == 0 or count == 0 then return 0 end
+    return found / total * explained / count
+end
+
 -- weapon_mask: set of canvas indexes (0-based) that belong to the held weapon, or nil.
 function cut(src, weapon_mask)
     local parts = {ground={}, weapon={}}
@@ -169,7 +191,7 @@ function compose(parts, pose)
     end
     if blade and raised then stamp(out, blade, hdx, hdy) end
     if tool then stamp(out, tool, hdx, hdy) end
-    if pose.smear then smear(out, hx + hdx, hy + hdy, pose.smear) end
+    if pose.smear and (armed or tool) then smear(out, hx + hdx, hy + hdy, pose.smear) end
     return out
 end
 
