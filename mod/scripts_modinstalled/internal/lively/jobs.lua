@@ -60,3 +60,12 @@ function lookup(name, workshop)
     if not j then return nil end
     return j[1], j[2]
 end
+
+-- unit actions that are not something to see by themselves. Attack is animated, Job follows
+-- JOBS above; any other action, including ones a future update adds, shakes actor and target.
+QUIET_ACTIONS = {
+    Move=true, Job=true, Talk=true, Climb=true, Jump=true, HoldTerrain=true, ReleaseTerrain=true,
+    Unsteady=true, Dodge=true, Recover=true, StandUp=true, LieDown=true, JobRecover=true,
+    PostShootRecovery=true,
+}
+TARGET_FIELDS = {'target_unit_id', 'unit_id', 'target_unid', 'target_unit'}

@@ -35,6 +35,7 @@ tile_count = tile_count or 0
 stats = stats or {frames=0, baked=0, drawn=0, ms=0, worst=0}
 failed = failed or nil
 demo = demo or false          -- every visible dwarf performs a different animation
+warned = warned or nil
 
 local function demo_list()
     local seen, list = {}, {'attack', 'shake'}
@@ -69,7 +70,7 @@ local function drop_cache()
     for _, f in pairs(frames) do
         for _, h in pairs(f) do dfhack.textures.deleteHandle(h) end
     end
-    frames, sources, tile_count, shapes = {}, {}, 0, nil
+    frames, sources, tile_count = {}, {}, 0
 end
 
 ---------------------------------------------------------------- pixels
@@ -190,10 +191,34 @@ local function at_job_site(u, job)
     return p.z == j.z and abs(p.x - j.x) <= 1 and abs(p.y - j.y) <= 1
 end
 
+local function shake_unit(id, tick)
+    if not id or id < 0 then return end
+    local s = state[id]
+    if not s then s = {} state[id] = s end
+    s.shake_at = tick
+end
+
+-- an action with no animation of its own: find whom it is aimed at, whatever the field is called
+local function action_target(a, type_name)
+    local ok, data = pcall(function() return a.data[type_name:lower()] end)
+    if not ok then return nil end
+    for _, field in ipairs(jobs.TARGET_FIELDS) do
+        local found, id = pcall(function() return data[field] end)
+        if found and type(id) == 'number' then return id end
+    end
+end
+
+local function shake_pose(since, tick)
+    local pose, frame = motions.shake(tick - since)
+    if pose then return pose, 'u' .. frame end
+end
+
 -- returns pose, pose id
 local function action_pose(u, s, tick)
     if u.flags1.on_ground then return nil end
+    local unknown
     for _, a in ipairs(u.actions) do
+        local type_name = df.unit_action_type[a.type] or tostring(a.type)
         if a.type == df.unit_action_type.Attack then
             if s.attack_id ~= a.id then s.attack_id, s.strike = a.id, nil end
             local data = a.data.attack
@@ -202,9 +227,24 @@ local function action_pose(u, s, tick)
             else s.strike = s.strike or tick; t = min(31, 14 + tick - s.strike) end
             local target = df.unit.find(data.target_unit_id)
             if target and target.pos.x ~= u.pos.x then s.facing = sign(target.pos.x - u.pos.x) end
+            if s.strike and s.hit_id ~= a.id then
+                s.hit_id = a.id
+                shake_unit(data.target_unit_id, tick)
+            end
             local pose, frame = motions.attack(t)
             return pose, 'a' .. frame
+        elseif not jobs.QUIET_ACTIONS[type_name] then
+            unknown = unknown or {a, type_name}
         end
+    end
+    if unknown then
+        local a, type_name = unknown[1], unknown[2]
+        if s.action_id ~= a.id then
+            s.action_id, s.shake_at = a.id, tick
+            shake_unit(action_target(a, type_name), tick)
+        end
+        local pose, id = shake_pose(s.shake_at, tick)
+        if pose then return pose, id end
     end
     local job = u.job.current_job
     if not job then s.job = nil return nil end
@@ -216,9 +256,14 @@ local function action_pose(u, s, tick)
     if s.job ~= job.id then s.job, s.job_start = job.id, tick end
     if job.pos.x ~= u.pos.x and job.pos.x >= 0 then s.facing = sign(job.pos.x - u.pos.x) end
     if not motion then
-        local pose, frame = motions.shake(tick - s.job_start)
-        if pose then return pose, 'u' .. frame end
-        return nil
+        if s.shook_job ~= job.id then
+            s.shook_job = job.id
+            for _, ref in ipairs(job.general_refs) do
+                local target = ref:getUnit()
+                if target and target.id ~= u.id then shake_unit(target.id, tick) end
+            end
+        end
+        return shake_pose(s.job_start, tick)
     end
     local pose, frame = motions.work(motion, tick - s.job_start)
     if not pose then return nil end
@@ -308,7 +353,15 @@ local function draw_unit(u, vp, tick, deadline, index)
         local i = (s.steps * 2 + floor(progress * 2)) % 4
         pose, pose_id = motions.walk(i), 'w' .. i
     else
-        pose, pose_id = action_pose(u, s, tick)
+        -- a field renamed by a future game version costs that one action, not the whole mod
+        local ok, p, id = pcall(action_pose, u, s, tick)
+        if ok then
+            pose, pose_id = p, id
+        elseif not warned then
+            warned = true
+            dfhack.printerr('lively-fortress: an action could not be read and is not animated:\n' .. tostring(p))
+        end
+        if not pose and s.shake_at then pose, pose_id = shake_pose(s.shake_at, tick) end
     end
     local mirrored = (s.facing or -1) > 0
     if not pose and not mirrored then return end
@@ -332,7 +385,7 @@ local function draw_unit(u, vp, tick, deadline, index)
     sig = table.concat(sig, ',')
 
     local race = df.creature_raw.find(u.race)
-    if not (race and race.creature_id == 'DWARF') then
+    if not (race and race.creature_id == 'DWARF' and dfhack.units.isAdult(u)) then
         pose = {rigid=true, root=pose.root}  -- no limb table for this body yet: hop and lunge
         pose_id = 'R' .. pose_id
     end
@@ -417,7 +470,7 @@ OVERLAY_WIDGETS = {animations=LivelyOverlay}
 
 dfhack.onStateChange.lively_fortress = function(event)
     if event == SC_MAP_UNLOADED then
-        state = {}
+        state, shapes = {}, nil
         drop_cache()
     end
 end
