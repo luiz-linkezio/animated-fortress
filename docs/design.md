@@ -61,12 +61,16 @@ ter versão para o jogo. Se uma estrutura mudar, o mod deve se desligar com um a
 | Chuva e neve | não desenha nada | gotas e flocos em tiles a céu aberto | sim |
 | Fumaça, miasma, névoa, poeira | sprite parado | ondula o sprite | fumaça e miasma |
 | Desabamento | poeira | pedras e nuvem a partir do aviso `CAVE_COLLAPSE`; quem está perto treme | só com aviso simulado |
-| Fogo | já anima | nada | sim |
+| Fogo | anima as chamas | só a fumaça sobre elas (mesma camada da fumaça) | sim |
 
 - Ondulações e bolhas vão na camada `building_one` (acima do líquido, abaixo das criaturas); chuva,
-  neve e entulho em `high_flow`. Só onde a camada está vazia.
+  neve em `high_flow`; entulho em `signpost`, acima da poeira. Só onde a camada está vazia.
 - Arte própria; só lê o mapa e o clima.
-- Custo no pior caso (chuva, zoom todo afastado, 100x57 tiles): 2,2 a 2,7 ms/frame, FPS 115 → 106-110.
+- Custo no pior caso (chuva, zoom todo afastado, 100x57 tiles): 2,2 a 2,7 ms por quadro desenhado. A
+  queda de FPS 115 → 106-110 foi medida no contêiner, com renderização por software, e não vale
+  para uma GPU real.
+- Memória Lua estável (~54 MB) após 5 min com a tela cheia. Houve engasgos isolados de até ~110 ms
+  num quadro; a causa não foi investigada.
 - Não coberto: o que se vê por um buraco em andares de baixo (`lower_viewport`), cachoeira (não testada),
   poeira de desabamento real.
 - Criaturas paradas sem fazer nada não se mexem (pedido do usuário); vermin só tremulam ao mudar

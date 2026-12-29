@@ -7,6 +7,7 @@ local floor, abs = math.floor, math.abs
 local FRAMES = effects.FRAMES
 
 local UNDER_UNITS, ABOVE = 'screentexpos_building_one', 'screentexpos_high_flow'
+local DEBRIS = 'screentexpos_signpost'  -- over the dust a real cave-in raises in ABOVE
 local COLLAPSE_TICKS, COLLAPSE_RADIUS = 96, 4
 -- game ticks each frame lasts: the game runs up to 100 a second, so rain is quick and water calm
 local TICKS = {water=10, current=6, magma=8, billow=8, rain=2, snow=6, debris=6}
@@ -106,7 +107,7 @@ local function rebuild(vp, tick)
                     -- not every tile, or it reads as wallpaper; the rest falls in a wave outwards
                     if wx >= 0 and wy >= 0 and wx < vp.dim_x and wy < vp.dim_y and (x * 7 + y * 11) % 3 ~= 0 then
                         local away = math.max(abs(x - c.x), abs(y - c.y))
-                        cells[#cells+1] = {i=wx * vp.dim_y + wy, layer=ABOVE, kind='debris', group='d',
+                        cells[#cells+1] = {i=wx * vp.dim_y + wy, layer=DEBRIS, kind='debris', group='d',
                             start=c.tick + away * 4 + (x + y * 2) % 3}
                     end
                 end
@@ -149,7 +150,7 @@ function draw(vp, tick, read)
     end
 
     -- zoomed out in the rain this loop runs thousands of times: look each texture up once a frame
-    local layers = {[UNDER_UNITS]=vp[UNDER_UNITS], [ABOVE]=vp[ABOVE]}
+    local layers = {[UNDER_UNITS]=vp[UNDER_UNITS], [ABOVE]=vp[ABOVE], [DEBRIS]=vp[DEBRIS]}
     local frames, memo, billows = {}, {}, {}
     for name, ticks in pairs(TICKS) do frames[name] = floor(tick / ticks) end
     for _, cell in ipairs(cells) do

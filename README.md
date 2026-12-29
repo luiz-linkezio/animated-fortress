@@ -7,7 +7,7 @@ gives them, so modded and generated creatures are covered too; vermin flutter wh
 creature that is standing still and doing nothing stays still.
 
 Water ripples along its current, magma bubbles, rain and snow fall, smoke, miasma, mist and dust
-churn, and a cave-in drops rubble. (Fire is already animated by the game.)
+churn, and a cave-in drops rubble. (The game already animates flames; the mod churns the smoke over them.)
 
 Visual only: it changes no raws and nothing in your save.
 
