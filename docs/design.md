@@ -32,7 +32,7 @@ ter versão para o jogo. Se uma estrutura mudar, o mod deve se desligar com um a
 - Desempenho (region6, 5 min): sem diferença mensurável de FPS com o mod; ~0,14 ms/frame e um
   soluço único de ~65 ms ao ler as imagens de armas.
 - Cache por texpos + endereço: 2932 conferências, nenhum conteúdo alterado (sem troca de equipamento).
-- `lively-fortress demo`: cada anão visível executa uma animação diferente, mesmo pausado.
+- `animated-fortress demo`: cada anão visível executa uma animação diferente, mesmo pausado.
 - Não visto: ofício em oficina em jogo real, caminhada em outras direções, outras armas, zoom, Windows.
 - Só anões adultos têm membros animados; crianças e outras criaturas saltam e investem por inteiro.
 - Arma reconhecida só na mão direita; o contorno de 1 px que o jogo desenha é aceito na comparação.

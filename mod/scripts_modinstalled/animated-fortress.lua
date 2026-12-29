@@ -1,17 +1,17 @@
 -- Limb animation for units. Visual only: rewrites the map's sprite cells just before they are drawn.
 --@ module = true
 --[====[
-lively-fortress
+animated-fortress
 ===============
 Tags: fort | graphics
 
-Animates walking, fighting and working. Usage: lively-fortress [status|on|off|demo]
+Animates walking, fighting and working. Usage: animated-fortress [status|on|off|demo]
 ``demo`` toggles a showcase: every dwarf in view performs a different animation.
 ]====]
 local overlay = require('plugins.overlay')
-local poses = reqscript('internal/lively/poses')
-local motions = reqscript('internal/lively/motions')
-local jobs = reqscript('internal/lively/jobs')
+local poses = reqscript('internal/animated/poses')
+local motions = reqscript('internal/animated/motions')
+local jobs = reqscript('internal/animated/jobs')
 
 local floor, max, min, abs = math.floor, math.max, math.min, math.abs
 local W, H, OX, OY = poses.W, poses.H, poses.OX, poses.OY
@@ -359,7 +359,7 @@ local function draw_unit(u, vp, tick, deadline, index)
             pose, pose_id = p, id
         elseif not warned then
             warned = true
-            dfhack.printerr('lively-fortress: an action could not be read and is not animated:\n' .. tostring(p))
+            dfhack.printerr('animated-fortress: an action could not be read and is not animated:\n' .. tostring(p))
         end
         if not pose and s.shake_at then pose, pose_id = shake_pose(s.shake_at, tick) end
     end
@@ -444,8 +444,8 @@ end
 
 ---------------------------------------------------------------- overlay and command
 
-LivelyOverlay = defclass(LivelyOverlay, overlay.OverlayWidget)
-LivelyOverlay.ATTRS{
+AnimatedOverlay = defclass(AnimatedOverlay, overlay.OverlayWidget)
+AnimatedOverlay.ATTRS{
     desc='Animates walking, fighting and working units.',
     default_enabled=true,
     default_pos={x=1, y=1},
@@ -454,7 +454,7 @@ LivelyOverlay.ATTRS{
     viewscreens='dwarfmode',
 }
 
-function LivelyOverlay:onRenderFrame()
+function AnimatedOverlay:onRenderFrame()
     if not enabled or failed then return end
     local start = os.clock()
     local ok, err = xpcall(render, debug.traceback)
@@ -462,13 +462,13 @@ function LivelyOverlay:onRenderFrame()
     stats.frames, stats.ms, stats.worst = stats.frames + 1, stats.ms + ms, math.max(stats.worst, ms)
     if not ok then
         failed = err
-        dfhack.printerr('lively-fortress turned itself off after an error:\n' .. err)
+        dfhack.printerr('animated-fortress turned itself off after an error:\n' .. err)
     end
 end
 
-OVERLAY_WIDGETS = {animations=LivelyOverlay}
+OVERLAY_WIDGETS = {animations=AnimatedOverlay}
 
-dfhack.onStateChange.lively_fortress = function(event)
+dfhack.onStateChange.animated_fortress = function(event)
     if event == SC_MAP_UNLOADED then
         state, shapes = {}, nil
         drop_cache()
@@ -482,7 +482,7 @@ if command == 'on' then enabled, failed = true, nil
 elseif command == 'off' then enabled = false
 elseif command == 'demo' then demo = not demo
 end
-print(('lively-fortress: %s | frames %d, sprites drawn %d, poses baked %d, tiles %d, %.2f ms/frame (worst %.1f)'):format(
+print(('animated-fortress: %s | frames %d, sprites drawn %d, poses baked %d, tiles %d, %.2f ms/frame (worst %.1f)'):format(
     failed and 'stopped by an error' or (enabled and 'on' or 'off'),
     stats.frames, stats.drawn, stats.baked, tile_count, stats.frames > 0 and stats.ms / stats.frames or 0, stats.worst))
 if failed then print(failed) end

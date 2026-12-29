@@ -1,5 +1,5 @@
 -- what each citizen is doing right now, and centre on one who is at a workshop job we animate
-local jobs = reqscript('internal/lively/jobs')
+local jobs = reqscript('internal/animated/jobs')
 local seen, pick, choice = {}, nil, nil
 for _, u in ipairs(dfhack.units.getCitizens(true)) do
     local job = u.job.current_job

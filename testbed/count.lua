@@ -1,5 +1,5 @@
 -- count which animations the engine picks on its own (wraps the motions module)
-local motions = reqscript('internal/lively/motions')
+local motions = reqscript('internal/animated/motions')
 motions.orig = motions.orig or {attack=motions.attack, work=motions.work, shake=motions.shake, walk=motions.walk}
 local orig = motions.orig
 local counts = {}

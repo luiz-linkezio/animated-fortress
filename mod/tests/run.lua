@@ -1,7 +1,7 @@
 -- Offline checks of the pure modules. Run from the repo root: lua mod/tests/run.lua
 local function load(name)
     local env = setmetatable({}, {__index=_G})
-    assert(loadfile('mod/scripts_modinstalled/internal/lively/' .. name .. '.lua', 't', env))()
+    assert(loadfile('mod/scripts_modinstalled/internal/animated/' .. name .. '.lua', 't', env))()
     return env
 end
 local poses, motions, jobs = load('poses'), load('motions'), load('jobs')
