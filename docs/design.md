@@ -43,7 +43,7 @@ ter versão para o jogo. Se uma estrutura mudar, o mod deve se desligar com um a
 - Conferido offline: 581 sprites (o base de cada espécie de folha e unidades capturadas), sem nenhum
   parado nem perdendo corpo (exceto insetos minúsculos, que no jogo são vermin). Povos-animais e
   criaturas geradas são montados pelo jogo e só foram vistos os da fortaleza de teste.
-- No jogo: 29 espécies visíveis reconhecidas; besta esquecida, homem-rato e homem-anfíbio
+- No jogo: 27 espécies visíveis reconhecidas; besta esquecida, homem-rato e homem-anfíbio
   (teleportados) também; elefante (3x2 tiles) anda sem pedaços fora do lugar. Não vistos: demônios,
   vermin em close (só quadros gerados).
 - Arma reconhecida só na mão direita; o contorno de 1 px que o jogo desenha é aceito na comparação.

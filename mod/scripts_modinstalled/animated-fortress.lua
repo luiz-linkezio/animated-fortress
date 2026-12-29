@@ -32,7 +32,9 @@ local PAD, PW, PH = creatures.PAD, creatures.PW, creatures.PH
 enabled = enabled == nil and true or enabled
 state = state or {}           -- unit id -> movement and action memory
 frames = frames or {}         -- key -> {handles per cell}
-sources = sources or {}       -- signature -> {parts}
+sources = sources or {}       -- signature -> source
+contents = contents or {}     -- sprite pixels -> {id, canvas, parts, images per pose}
+content_count = content_count or 0
 shapes = shapes or nil        -- weapon images
 tile_count = tile_count or 0
 stats = stats or {frames=0, baked=0, drawn=0, ms=0, worst=0}
@@ -76,11 +78,17 @@ local function demo_pose(index, plan)
     return copy, motion .. tool .. frame
 end
 
-local function drop_cache()
+-- the tiles are rebuilt cheaply from the posed images, which stay
+local function drop_tiles()
     for _, f in pairs(frames) do
         for _, tile in ipairs(f) do dfhack.textures.deleteHandle(tile[3]) end
     end
-    frames, sources, tile_count = {}, {}, 0
+    frames, tile_count = {}, 0
+end
+
+local function drop_cache()
+    drop_tiles()
+    sources, contents = {}, {}
 end
 
 ---------------------------------------------------------------- pixels
@@ -338,24 +346,34 @@ end
 
 ---------------------------------------------------------------- baking and drawing
 
--- img is a w x h image whose pixel (ox, oy) is the unit tile's top left corner
-local function bake(img, w, h, ox, oy, key, off_x, off_y)
-    local tiles = {}  -- tile key -> {tx, ty, pixels}, only for tiles with something in them
+-- A posed sprite is kept as x, y, pixel triples relative to the unit tile: posing is the slow
+-- part and happens once per pose; cutting it into tiles at a glide offset is cheap.
+local function sparse(img, w, h, ox, oy)
+    local list, n = {}, 0
     for i = 0, w * h - 1 do
         local p = img[i + 1]
         if p ~= 0 then
-            local x, y = i % w + off_x - ox, floor(i / w) + off_y - oy  -- relative to the unit tile
-            local tx, ty = floor(x / 32), floor(y / 32)
-            local k = tile_key(tx, ty)
-            local tile = tiles[k]
-            if not tile then
-                local pixels = {}
-                for n = 1, 1024 do pixels[n] = 0 end
-                tile = {tx, ty, pixels}
-                tiles[k] = tile
-            end
-            tile[3][(y - ty * 32) * 32 + (x - tx * 32) + 1] = p
+            list[n + 1], list[n + 2], list[n + 3] = i % w - ox, floor(i / w) - oy, p
+            n = n + 3
         end
+    end
+    return list
+end
+
+local function bake(list, key, off_x, off_y)
+    local tiles = {}  -- tile key -> {tx, ty, pixels}, only for tiles with something in them
+    for n = 1, #list, 3 do
+        local x, y = list[n] + off_x, list[n + 1] + off_y
+        local tx, ty = floor(x / 32), floor(y / 32)
+        local k = tile_key(tx, ty)
+        local tile = tiles[k]
+        if not tile then
+            local pixels = {}
+            for i = 1, 1024 do pixels[i] = 0 end
+            tile = {tx, ty, pixels}
+            tiles[k] = tile
+        end
+        tile[3][(y - ty * 32) * 32 + (x - tx * 32) + 1] = list[n + 2]
     end
     local frame = {}
     for _, tile in pairs(tiles) do
@@ -453,20 +471,29 @@ local function draw_unit(u, vp, tick, deadline, index)
         strike = pose_id:match('^a%d') and tonumber(pose_id:sub(2))
     end
 
-    local key = table.concat({sig, pose_id, mirrored and 1 or 0, off_x, off_y}, '|')
-    local frame = frames[key]
-    if not frame then
-        if os.clock() > deadline then return end  -- the vanilla sprite shows until then
-        local source = sources[sig]
-        if not source then
-            local canvas = {}
-            for i = 1, W * H do canvas[i] = 0 end
-            for c, cell in pairs(cells) do
-                read_tile(cell.address, canvas, OX + CELLS[c][1] * 32, OY + CELLS[c][2] * 32)
-            end
-            source = {canvas=canvas, wide=(cells[2] or cells[6]) ~= nil}
-            sources[sig] = source
+    local source = sources[sig]
+    if not source then
+        local canvas = {}
+        for i = 1, W * H do canvas[i] = 0 end
+        for c, cell in pairs(cells) do
+            read_tile(cell.address, canvas, OX + CELLS[c][1] * 32, OY + CELLS[c][2] * 32)
         end
+        -- identical sprites (a herd) share their poses, whatever texture they sit in
+        local packed = {kind.plan}
+        for i = 1, W * H do packed[i + 1] = string.pack('<I4', canvas[i]) end
+        packed = table.concat(packed)
+        source = contents[packed]
+        if not source then
+            content_count = content_count + 1
+            source = {id=content_count, canvas=canvas, images={}, wide=(cells[2] or cells[6]) ~= nil}
+            contents[packed] = source
+        end
+        sources[sig] = source
+    end
+
+    local name = pose_id .. (mirrored and '>' or '<')
+    local image = source.images[name]
+    if not image and os.clock() <= deadline then
         local img, w, h, ox, oy
         if rig then
             if not source.parts then
@@ -487,8 +514,19 @@ local function draw_unit(u, vp, tick, deadline, index)
             w, h, ox, oy = PW, PH, OX + PAD, OY + PAD
         end
         if mirrored then img = poses.mirror(img, w, h) end
-        frame = bake(img, w, h, ox, oy, key, off_x, off_y)
+        image = {source=source, name=name, pixels=sparse(img, w, h, ox, oy)}
+        source.images[name] = image
     end
+    -- never drop back to the game's sprite mid motion (it may face the other way): keep the last pose
+    if not image and s.image and s.image.source == source then image = s.image end
+    if not image then
+        stats.late = (stats.late or 0) + 1
+        return
+    end
+    s.image = image
+
+    local key = table.concat({source.id, image.name, off_x, off_y}, '|')
+    local frame = frames[key] or bake(image.pixels, key, off_x, off_y)
 
     for _, cell in pairs(cells) do vp[cell.layer][cell.index] = 0 end
     for _, tile in ipairs(frame) do
@@ -517,7 +555,8 @@ local function draw_vermin(vp, tick, deadline)
     for i = 0, vp.dim_x * vp.dim_y - 1 do
         local t = layer[i]
         if t > 0 then
-            local frame = (floor(tick / 4) + i) % 4  -- each tile out of step with its neighbours
+            -- each map tile out of step with its neighbours, whatever the camera shows
+            local frame = (floor(tick / 4) + df.global.window_x + floor(i / vp.dim_y) + df.global.window_y + i % vp.dim_y) % 4
             local key = 'v' .. t .. ':' .. frame
             local baked = frames[key]
             if not baked and os.clock() <= deadline then
@@ -526,7 +565,7 @@ local function draw_vermin(vp, tick, deadline)
                     local canvas = {}
                     for n = 1, W * H do canvas[n] = 0 end
                     read_tile(address, canvas, OX, OY)
-                    baked = bake(creatures.vermin(canvas, frame), W, H, OX, OY, key, 0, 0)
+                    baked = bake(sparse(creatures.vermin(canvas, frame), W, H, OX, OY), key, 0, 0)
                 end
             end
             for _, tile in ipairs(baked or {}) do
@@ -539,7 +578,8 @@ end
 local function render()
     local vp = df.global.gps.main_viewport
     if not vp.flag.active then return end
-    if tile_count > MAX_TILES then drop_cache() end
+    if tile_count > MAX_TILES then drop_tiles() end
+    if content_count % 500 == 499 then content_count = content_count + 1; drop_cache() end  -- long sessions
     local tick = df.global.cur_year * 403200 + df.global.cur_year_tick
     local x, y, z = df.global.window_x, df.global.window_y, df.global.window_z
     local units = dfhack.units.getUnitsInBox(x, y, z, x + vp.dim_x - 1, y + vp.dim_y - 1, z)
@@ -594,9 +634,9 @@ if command == 'on' then enabled, failed = true, nil
 elseif command == 'off' then enabled = false
 elseif command == 'demo' then demo = not demo
 end
-print(('animated-fortress: %s | frames %d, sprites drawn %d, poses baked %d, tiles %d, %.2f ms/frame (worst %.1f)'):format(
+print(('animated-fortress: %s | frames %d, sprites drawn %d, late %d, tiles baked %d, tiles %d, %.2f ms/frame (worst %.1f)'):format(
     failed and 'stopped by an error' or (enabled and 'on' or 'off'),
-    stats.frames, stats.drawn, stats.baked, tile_count, stats.frames > 0 and stats.ms / stats.frames or 0, stats.worst))
+    stats.frames, stats.drawn, stats.late or 0, stats.baked, tile_count, stats.frames > 0 and stats.ms / stats.frames or 0, stats.worst))
 local names = {}
 for id in pairs(unmatched) do names[#names+1] = id end
 if #names > 0 then

@@ -50,7 +50,7 @@ function cut(src, weapon_mask, box)
         end
         return x, y
     end
-    local parts = {ground={}, weapon={}}
+    local parts = {ground={}, weapon={}, fill=box ~= nil}  -- a stretched rig fills its seams
     for _, n in ipairs(ORDER) do parts[n] = {} end
     local hair = {}
     for i = 0, W * H - 1 do
@@ -198,7 +198,9 @@ function compose(parts, pose)
     local blade = armed and rotate(parts.weapon, deg, hx, hy) or nil
     local raised = deg < -20
     for _, n in ipairs(ORDER) do
-        stamp(out, parts[n], offset(n))
+        local dx, dy = offset(n)
+        if parts.fill then stamp(out, parts[n], half(dx), half(dy)) end
+        stamp(out, parts[n], dx, dy)
         if n == 'hand_r' and blade and not raised then stamp(out, blade, hdx, hdy) end
     end
     if blade and raised then stamp(out, blade, hdx, hdy) end
