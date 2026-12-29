@@ -27,8 +27,16 @@ ter versão para o jogo. Se uma estrutura mudar, o mod deve se desligar com um a
 
 ## Estado da verificação no jogo (Linux, DF 53.18, 2026-12-29)
 
-- Visto funcionando: deslizamento ao andar (para o norte), ataque com machado (modo demo), custo ~0,3 ms/frame.
+- Visto funcionando: andar (deslizamento para o norte), combate real (anão em fúria), um ofício real
+  (`Drink`), ataque e ofícios no modo demo.
+- Desempenho (region6, 5 min): sem diferença mensurável de FPS com o mod; ~0,14 ms/frame e um
+  soluço único de ~65 ms ao ler as imagens de armas.
+- Cache por texpos + endereço: 2932 conferências, nenhum conteúdo alterado (sem troca de equipamento).
 - `lively-fortress demo`: cada anão visível executa uma animação diferente, mesmo pausado.
-- Não visto: combate real, ofícios em jogo real, outras direções de caminhada, outras armas, zoom, Windows.
+- Não visto: ofício em oficina em jogo real, caminhada em outras direções, outras armas, zoom, Windows.
+- Só anões adultos têm membros animados; crianças e outras criaturas saltam e investem por inteiro.
 - Arma reconhecida só na mão direita; o contorno de 1 px que o jogo desenha é aceito na comparação.
-- O "autosave 1" usado no testbed dá SIGSEGV dentro do jogo ao despausar **com e sem o mod**; `region6` é estável.
+- Ação sem animação própria (inclusive futuras): executor e alvo tremem; as que ficam paradas estão
+  em `QUIET_ACTIONS`.
+- O "autosave 1" usado no testbed dá SIGSEGV dentro do jogo ao despausar **com e sem o mod**;
+  `region6` é estável.
