@@ -89,22 +89,18 @@ def draw(spec, pose):
         shift(out, cell("X", 7, 24), dx, dy)
     return out
 
-def walk(i):
-    """8 frames. Feet step alternately, hips bob, arms counter-swing."""
-    t = i / 8 * 2 * math.pi
-    s, c = math.sin(t), math.cos(t)
-    r = lambda v: int(math.floor(v + .5))
-    lift_r, lift_l = max(0, c), max(0, -c)
-    bob = -1 if i % 4 in (2, 3) else 0
-    pose = {"root": (0, bob),
-            "foot_r": (r(-3 * s), -r(3 * lift_r)), "leg_r": (r(-1.5 * s), -r(1.5 * lift_r)),
-            "foot_l": (r(3 * s), -r(3 * lift_l)), "leg_l": (r(1.5 * s), -r(1.5 * lift_l)),
-            "hand_r": (r(2 * s), -r(abs(s))), "sh_r": (r(s), 0),
-            "hand_l": (r(-2 * s), -r(abs(s))), "sh_l": (r(-s), 0),
-            "weapon": r(6 * s)}
-    if i % 4 in (0, 1):
-        pose["head"] = (0, 1 if bob else 0)
-    return pose
+# One step per tile, four strong poses (contact, pass, contact, pass). Right/left are the dwarf's.
+def walk(i, stride=3, lift=3):
+    contact = i % 2 == 0
+    side = -1 if i % 4 in (0, 1) else 1
+    if contact:
+        return {"foot_r": (side * stride, 0), "leg_r": (side * (stride - 1), 0),
+                "foot_l": (-side * stride, 0), "leg_l": (-side * (stride - 1), 0),
+                "hand_r": (-side * 2, 0), "sh_r": (-side, 0), "hand_l": (side * 2, 0), "sh_l": (side, 0),
+                "weapon": -side * 8}
+    up = "l" if side < 0 else "r"
+    return {"root": (0, -2), "foot_" + up: (0, -lift), "leg_" + up: (0, -2),
+            "hand_r": (0, -1), "hand_l": (0, -1), "head": (0, 1)}
 
 def pose(root=(0, 0), hand=(0, 0), angle=0, head=(0, 0), off=(0, 0), front=0):
     return {"root": root, "hand_r": hand, "sh_r": (hand[0] // 2, hand[1] // 2), "weapon": angle,
@@ -119,58 +115,90 @@ ATTACK = [pose(), pose((1, 0), (0, -4), -12), pose((2, 0), (0, -7), -24, (1, 0),
           pose((-3, 1), (-3, 1), 75, (-1, 1), (2, 0), -3), pose((-3, 1), (-3, 1), 72, (-1, 1), (2, 0), -3),
           pose((-2, 0), (-2, 0), 40, front=-2), pose((-1, 0), (-1, 0), 15), pose()]
 ATTACK[6]["smear"], ATTACK[7]["smear"] = 255, 110
-DURATION = [3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1, 4]
-
-def attack(tick):
-    return ATTACK[TIMELINE[tick % len(TIMELINE)]]
-
-def shake(tick, side=1):
-    """Fallback for any action without its own animation: a light tremble, then a pause."""
-    t = tick % 16
-    return {"root": (side * (1 if t % 2 else -1), 0) if t < 6 else (0, 0)}
-
-ANIMATIONS = {"walk": lambda tick: walk(tick // 2 % 8), "attack": attack, "mine": attack}
-
-def animate(action, tick):
-    """New game actions need no code to be visible: they land on shake()."""
-    return ANIMATIONS.get(action, shake)(tick)
-
-CAST = [  # label, action, dwarf
-    ("walk", "walk", dwarf(boots=True, torso=(2, 18), beard=(4, 9), face=5)),
-    ("walk armed", "walk", dwarf(helm=(2, 0), torso=(2, 9), legs=True, boots=True, weapon=7, shield=True)),
-    ("attack", "attack", dwarf(helm=(2, 0), torso=(2, 9), legs=True, boots=True, weapon=7, shield=True)),
-    ("mine", "mine", dwarf(boots=True, torso=(2, 18), beard=(4, 3), face=6, weapon=13)),
-]
-UNKNOWN = dwarf(boots=True, torso=(2, 18), beard=(4, 5), face=7)
-TARGET = dwarf(boots=True, torso=(2, 18), beard=(4, 1), face=4)
+DURATION = [3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1, 1]  # 20ms frames: 0.36s, about the game's attack
 TIMELINE = [f for f, n in enumerate(DURATION) for _ in range(n)]
+FRAME_MS, LOOP = 20, 80
 
-def frame(tick):
-    img = Image.new("RGBA", (W * (len(CAST) + 1), H + 10), (96, 84, 68, 255))
+def attack(age):
+    t = age % 40  # one swing, then rest
+    return ATTACK[TIMELINE[t]] if t < len(TIMELINE) else {}
+
+def work(age):
+    """Generic motion for a known job that has no animation of its own."""
+    up = age // 10 % 2
+    return {"hand_r": (-1, -3 * up), "hand_l": (1, -3 * (1 - up)), "head": (0, up)}
+
+def shake(age, side=1):
+    """Unknown action: tremble once when it starts, never in a loop."""
+    return {"root": (side * (1 if age // 2 % 2 else -1), 0)} if age < 12 else {}
+
+ANIMATIONS = {"attack": attack, "mine": attack}
+STILL = {"idle", "sleep", "rest"}  # deliberately motionless
+WORK = {"craft", "cook", "brew"}   # known jobs, generic motion
+
+def animate(action, age):
+    if action in ANIMATIONS:
+        return ANIMATIONS[action](age)
+    if action in STILL:
+        return {}
+    return work(age) if action in WORK else shake(age)
+
+PLAIN = dwarf(boots=True, torso=(2, 18), beard=(4, 9), face=5)
+ARMED = dwarf(helm=(2, 0), torso=(2, 9), legs=True, boots=True, weapon=7, shield=True)
+MINER = dwarf(boots=True, torso=(2, 18), beard=(4, 3), face=6, weapon=13)
+OTHER = dwarf(boots=True, torso=(2, 18), beard=(4, 5), face=7)
+TARGET = dwarf(boots=True, torso=(2, 18), beard=(4, 1), face=4)
+
+SW, SH, PAD = 8 * S, 3 * 44 + 10, 96
+
+def stamp(img, sprite, x, y):
+    img.alpha_composite(sprite, (PAD + x - OX, PAD + y - OY))
+
+def scene(t):
+    img = Image.new("RGBA", (SW + 2 * PAD, SH + 2 * PAD), (96, 84, 68, 255))
     d = ImageDraw.Draw(img)
-    for n, (label, action, spec) in enumerate(CAST):
-        img.alpha_composite(draw(spec, animate(action, tick)), (n * W, 0))
-        d.text((n * W + 24, H - 2), label, fill=(230, 225, 210))
-    x = len(CAST) * W
-    target = draw(TARGET, shake(tick, -1)).transpose(Image.FLIP_LEFT_RIGHT)  # faces the actor
-    img.alpha_composite(target, (x - 12, 0))
-    img.alpha_composite(draw(UNKNOWN, animate("something-new", tick)), (x + 12, 0))
-    d.text((x + 24, H - 2), "unknown", fill=(230, 225, 210))
+    for gx in range(0, SW + 1, S):
+        d.line((PAD + gx, PAD, PAD + gx, PAD + SH), fill=(108, 96, 78))
+    for row, ms in enumerate((100, 200)):
+        per_tile = ms // FRAME_MS
+        dist = t * S // per_tile  # pixels walked; the pose follows distance, not time
+        for n, spec in enumerate((PLAIN, ARMED)):
+            x = (SW - dist + n * 3 * S) % (SW + S) - S  # art faces west, so walk west
+            stamp(img, draw(spec, walk(dist // (S // 2) % 4)), x, row * 44 + 8)
+        d.text((PAD + 2, PAD + row * 44), f"walk {ms}ms/tile", fill=(230, 225, 210))
+    y = 2 * 44 + 10
+    stamp(img, draw(ARMED, animate("attack", t)), 16, y)
+    stamp(img, draw(MINER, animate("mine", t)), 72, y)
+    stamp(img, draw(OTHER, animate("craft", t)), 124, y)
+    stamp(img, draw(TARGET, shake(t, -1)).transpose(Image.FLIP_LEFT_RIGHT), 176, y)
+    stamp(img, draw(OTHER, animate("something-new", t)), 204, y)
+    for x, label in ((16, "attack"), (72, "mine"), (124, "work"), (186, "unknown")):
+        d.text((PAD + x, PAD + SH - 11), label, fill=(230, 225, 210))
+    return img.crop((PAD, PAD, PAD + SW, PAD + SH))
+
+def sheet(spec, poses):
+    img = Image.new("RGBA", (64 * len(poses), H), (96, 84, 68, 255))
+    for n, p in enumerate(poses):
+        img.alpha_composite(draw(spec, p).crop((16, 0, 80, H)), (n * 64, 0))
     return img
 
 if __name__ == "__main__":
     out = Path(__file__).with_name("out"); out.mkdir(exist_ok=True)
-    n = math.lcm(16, len(TIMELINE))
-    frames = [frame(t).resize((W * (len(CAST) + 1) * 4, (H + 10) * 4), Image.NEAREST) for t in range(n)]
-    frames[0].save(out / "look.gif", save_all=True, append_images=frames[1:], duration=60, loop=0)
-    strip = Image.new("RGBA", (W * (len(CAST) + 1), (H + 10) * len(DURATION)))
-    starts = [TIMELINE.index(i) for i in range(len(DURATION))]
-    for row, t in enumerate(starts):
-        strip.paste(frame(t), (0, row * (H + 10)))
-    strip.resize((strip.width * 3, strip.height * 3), Image.NEAREST).save(out / "strip.png")
-    # self-check: the rest pose must reproduce an unmodified composite, and limbs must really move
-    rest = draw(CAST[0][2], {})
-    assert rest.tobytes() == draw(CAST[0][2], walk(0) | {k: (0, 0) for k in walk(0) if k != "weapon"}).tobytes()
-    assert draw(CAST[0][2], walk(2)).tobytes() != rest.tobytes()
-    assert animate("not-a-real-action", 1) == shake(1) != animate("walk", 1)
+    frames = []
+    for t in range(LOOP):
+        small = scene(t)
+        both = Image.new("RGBA", (SW * 3, SH * 4), (40, 36, 30, 255))
+        both.paste(small.resize((SW * 3, SH * 3), Image.NEAREST), (0, 0))
+        both.paste(small, (SW, SH * 3))  # actual size: 4x alone flatters small motions
+        frames.append(both)
+    frames[0].save(out / "look.gif", save_all=True, append_images=frames[1:], duration=FRAME_MS, loop=0)
+    poses = Image.new("RGBA", (256, H * 2))
+    for n, spec in enumerate((PLAIN, ARMED)):
+        poses.paste(sheet(spec, [walk(i) for i in range(4)]), (0, n * H))
+    poses.resize((256 * 8, H * 16), Image.NEAREST).save(out / "walk.png")
+    assert walk(0)["foot_r"][0] == -walk(2)["foot_r"][0] and walk(0)["leg_r"][0] == -walk(2)["leg_r"][0]
+    assert animate("idle", 0) == {} and animate("sleep", 5) == {}
+    assert animate("new-thing", 1) == shake(1) != {} and animate("new-thing", 99) == {}
+    assert animate("craft", 10) == work(10)
+    assert draw(PLAIN, walk(0)).tobytes() != draw(PLAIN, {}).tobytes()
     print("ok", out / "look.gif")
