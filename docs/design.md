@@ -32,6 +32,9 @@ ter versão para o jogo. Se uma estrutura mudar, o mod deve se desligar com um a
 - Desempenho (region6, 5 min): sem diferença mensurável de FPS com o mod; ~0,14 ms/frame e um
   soluço único de ~65 ms ao ler as imagens de armas.
 - Cache por texpos + endereço: 2932 conferências, nenhum conteúdo alterado (sem troca de equipamento).
+- Com o jogo pausado ninguém fica entre dois blocos: o deslizamento termina e cada criatura é
+  desenhada no bloco real, onde se clica (pedido do usuário; o deslizamento segue o relógio do jogo
+  e congelava no meio).
 - `animated-fortress demo`: cada criatura visível executa uma animação, mesmo pausado.
 - Não visto: ofício em oficina em jogo real, caminhada em outras direções, outras armas, zoom, Windows.
 - Todas as criaturas (`internal/animated/creatures.lua`). O movimento sai do corpo descrito nos raws:

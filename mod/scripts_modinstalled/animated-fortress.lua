@@ -414,7 +414,9 @@ local function draw_unit(u, vp, tick, deadline, index)
     unmatched[kind.id] = nil
 
     local pose, pose_id, off_x, off_y, ax, ay = nil, nil, 0, 0, wx, wy
-    local moving = not index and s.moved_at and tick - s.moved_at < s.len
+    -- units are clicked while paused: draw them on their real tile, and do not resume that step afterwards
+    if df.global.pause_state then s.settled = s.moved_at end
+    local moving = not index and s.moved_at and s.moved_at ~= s.settled and tick - s.moved_at < s.len
     local step, strike  -- the walk and attack frame numbers, for bodies without the limb rig
     if index then
         pose, pose_id = demo_pose(index, kind.plan)
