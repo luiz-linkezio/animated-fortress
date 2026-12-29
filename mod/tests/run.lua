@@ -4,7 +4,7 @@ local function load(name)
     assert(loadfile('mod/scripts_modinstalled/internal/animated/' .. name .. '.lua', 't', env))()
     return env
 end
-local poses, motions, jobs = load('poses'), load('motions'), load('jobs')
+local poses, motions, jobs, creatures = load('poses'), load('motions'), load('jobs'), load('creatures')
 
 local missing, used = {}, {}
 for name in io.lines('mod/tests/job_names.txt') do
@@ -48,5 +48,46 @@ assert(poses.weapon_score(beard, blade, outlined) < 0.2, 'unrelated pixels must 
 
 -- the actions that have their own handling are never in the quiet list by mistake
 assert(not jobs.QUIET_ACTIONS.Attack and jobs.QUIET_ACTIONS.Move and jobs.QUIET_ACTIONS.None)
+
+-- body plans
+assert(creatures.plan(4, 0, false) == 'legged' and creatures.plan(0, 0, false) == 'legless')
+assert(creatures.plan(2, 2, false) == 'humanoid' and creatures.plan(2, 2, true, true) == 'humanoid')
+assert(creatures.plan(2, 2, true, false) == 'flier' and creatures.plan(2, 0, false) == 'legged')
+
+-- every tile a glide can reach has its own key
+local keys = {}
+for tx = -3, 3 do for ty = -3, 2 do
+    local k = creatures.tile_key(tx, ty)
+    assert(not keys[k], 'tile key collision') keys[k] = true
+end end
+
+-- each body moves when it walks and attacks, and stays itself at rest
+local beast = {}
+for i = 1, poses.W * poses.H do beast[i] = 0 end
+local function paint(x0, y0, x1, y1)
+    for y = y0, y1 do for x = x0, x1 do beast[y * poses.W + x + 1] = 0xFF000000 + y * 256 + x end end
+end
+paint(34, 40, 62, 55) paint(36, 56, 40, 63) paint(54, 56, 58, 63)
+local PAD, PW = creatures.PAD, creatures.PW
+local function at(img, x, y) return img[(y + PAD) * PW + x + PAD + 1] end
+local rest = creatures.warp(beast, 'legged', 'shift', nil, 0, 0)
+for y = 0, poses.H - 1 do for x = 0, poses.W - 1 do
+    assert(at(rest, x, y) == beast[y * poses.W + x + 1], 'creature rest pose differs')
+end end
+for _, body in ipairs{'legged', 'flier', 'legless', 'humanoid'} do
+    for _, case in ipairs{{'walk', 0}, {'attack', 6}} do
+        local img, changed = creatures.warp(beast, body, case[1], case[2], 0, 0), 0
+        for i = 1, #img do if img[i] ~= rest[i] then changed = changed + 1 end end
+        assert(changed > 20, body .. ' does not ' .. case[1])
+    end
+end
+local bug, flutter = creatures.vermin(beast, 0), 0
+local still = creatures.vermin(beast, 1)
+for i = 1, #bug do if bug[i] ~= still[i] then flutter = flutter + 1 end end
+assert(flutter > 0)
+
+-- another humanoid's limbs are found by stretching the dwarf rectangles over its own outline
+local tall = poses.cut(beast, nil, {34, 40, 62, 63})
+assert(next(tall.head) and next(tall.foot_l) and next(tall.foot_r))
 
 print(('ok: %d distinct motion+tool animations'):format(n))

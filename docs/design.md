@@ -32,9 +32,20 @@ ter versão para o jogo. Se uma estrutura mudar, o mod deve se desligar com um a
 - Desempenho (region6, 5 min): sem diferença mensurável de FPS com o mod; ~0,14 ms/frame e um
   soluço único de ~65 ms ao ler as imagens de armas.
 - Cache por texpos + endereço: 2932 conferências, nenhum conteúdo alterado (sem troca de equipamento).
-- `animated-fortress demo`: cada anão visível executa uma animação diferente, mesmo pausado.
+- `animated-fortress demo`: cada criatura visível executa uma animação, mesmo pausado.
 - Não visto: ofício em oficina em jogo real, caminhada em outras direções, outras armas, zoom, Windows.
-- Só anões adultos têm membros animados; crianças e outras criaturas saltam e investem por inteiro.
+- Todas as criaturas (`internal/animated/creatures.lua`). O movimento sai do corpo descrito nos raws:
+  humanoide (mãos e até 2 pernas; quem voa só conta se for inteligente) usa o esqueleto do anão
+  esticado sobre o contorno; com pernas, passos alternados; voador, bate asas; sem pernas, ondula ou
+  achata. Ataque dos não humanoides: recua e investe.
+- Sprite: o da unidade ou, se ela não tem, o da espécie (`raw.graphics`). Sem isso, falcão, toupeira
+  e hamster gigantes ficavam sem animação nenhuma.
+- Conferido offline: 581 sprites (o base de cada espécie de folha e unidades capturadas), sem nenhum
+  parado nem perdendo corpo (exceto insetos minúsculos, que no jogo são vermin). Povos-animais e
+  criaturas geradas são montados pelo jogo e só foram vistos os da fortaleza de teste.
+- No jogo: 29 espécies visíveis reconhecidas; besta esquecida, homem-rato e homem-anfíbio
+  (teleportados) também; elefante (3x2 tiles) anda sem pedaços fora do lugar. Não vistos: demônios,
+  vermin em close (só quadros gerados).
 - Arma reconhecida só na mão direita; o contorno de 1 px que o jogo desenha é aceito na comparação.
 - Ação sem animação própria (inclusive futuras): executor e alvo tremem; as que ficam paradas estão
   em `QUIET_ACTIONS`.

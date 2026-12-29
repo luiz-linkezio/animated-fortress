@@ -36,15 +36,27 @@ function weapon_score(seen, shape, near)
     return found / total * explained / count
 end
 
+-- where an adult dwarf's solid pixels sit inside the unit tile: the BOXES above were drawn for it
+local REF = {x=7, y=2, w=19, h=30}
+
 -- weapon_mask: set of canvas indexes (0-based) that belong to the held weapon, or nil.
-function cut(src, weapon_mask)
+-- box: {x0,y0,x1,y1} of another humanoid's body, to stretch the dwarf rectangles over it.
+function cut(src, weapon_mask, box)
+    local function place(i)  -- position in dwarf terms
+        local x, y = i % W - OX, floor(i / W) - OY
+        if box then
+            x = floor((i % W - box[1]) * REF.w / (box[3] - box[1] + 1)) + REF.x
+            y = floor((floor(i / W) - box[2]) * REF.h / (box[4] - box[2] + 1)) + REF.y
+        end
+        return x, y
+    end
     local parts = {ground={}, weapon={}}
     for _, n in ipairs(ORDER) do parts[n] = {} end
     local hair = {}
     for i = 0, W * H - 1 do
         local p = src[i + 1]
         if p ~= 0 then
-            local x, y = i % W - OX, floor(i / W) - OY
+            local x, y = place(i)
             local name = 'torso'
             if alpha(p) < 255 then name = 'ground'
             elseif weapon_mask and weapon_mask[i] then name = 'weapon'
@@ -63,7 +75,7 @@ function cut(src, weapon_mask)
     -- long beards reach the feet: pixels in the leg boxes with a head colour stay with the head
     for _, n in ipairs{'foot_r', 'foot_l', 'leg_r', 'leg_l'} do
         for i, p in pairs(parts[n]) do
-            local y = floor(i / W) - OY
+            local _, y = place(i)
             if hair[p] and y < 30 then parts.head[i], parts[n][i] = p, nil end
         end
     end
@@ -195,10 +207,11 @@ function compose(parts, pose)
     return out
 end
 
-function mirror(img)
+function mirror(img, w, h)
+    w, h = w or W, h or H
     local out = {}
-    for y = 0, H - 1 do
-        for x = 0, W - 1 do out[y * W + x + 1] = img[y * W + (W - 1 - x) + 1] end
+    for y = 0, h - 1 do
+        for x = 0, w - 1 do out[y * w + x + 1] = img[y * w + (w - 1 - x) + 1] end
     end
     return out
 end

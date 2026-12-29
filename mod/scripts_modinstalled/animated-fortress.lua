@@ -5,13 +5,14 @@ animated-fortress
 ===============
 Tags: fort | graphics
 
-Animates walking, fighting and working. Usage: animated-fortress [status|on|off|demo]
-``demo`` toggles a showcase: every dwarf in view performs a different animation.
+Animates every creature on the map. Usage: animated-fortress [status|on|off|demo]
+``demo`` toggles a showcase: every creature in view performs an animation.
 ]====]
 local overlay = require('plugins.overlay')
 local poses = reqscript('internal/animated/poses')
 local motions = reqscript('internal/animated/motions')
 local jobs = reqscript('internal/animated/jobs')
+local creatures = reqscript('internal/animated/creatures')
 
 local floor, max, min, abs = math.floor, math.max, math.min, math.abs
 local W, H, OX, OY = poses.W, poses.H, poses.OX, poses.OY
@@ -23,8 +24,10 @@ local CELLS = {
     {0, 0, 'screentexpos'}, {1, 0, 'screentexpos_right_creature'}, {-1, 0, 'screentexpos_left_creature'},
     {0, -1, 'screentexpos_up_creature'}, {-1, -1, 'screentexpos_upleft_creature'}, {1, -1, 'screentexpos_upright_creature'},
 }
-local CELL_AT = {}  -- ty*3+tx -> cell
-for c, cell in ipairs(CELLS) do CELL_AT[cell[2] * 3 + cell[1]] = c end
+local tile_key = creatures.tile_key
+local CELL_AT = {}
+for c, cell in ipairs(CELLS) do CELL_AT[tile_key(cell[1], cell[2])] = c end
+local PAD, PW, PH = creatures.PAD, creatures.PW, creatures.PH
 
 enabled = enabled == nil and true or enabled
 state = state or {}           -- unit id -> movement and action memory
@@ -34,7 +37,9 @@ shapes = shapes or nil        -- weapon images
 tile_count = tile_count or 0
 stats = stats or {frames=0, baked=0, drawn=0, ms=0, worst=0}
 failed = failed or nil
-demo = demo or false          -- every visible dwarf performs a different animation
+demo = demo or false          -- every visible creature performs an animation
+species = species or {}       -- race:caste -> {plan, swims, images the species is drawn with}
+unmatched = unmatched or {}   -- creature id -> true: on screen but its sprite was not recognised
 warned = warned or nil
 
 local function demo_list()
@@ -48,9 +53,14 @@ local function demo_list()
 end
 local DEMO = demo_list()
 
-local function demo_pose(index)
-    local name = DEMO[(index - 1) % #DEMO + 1]
+local function demo_pose(index, plan)
     local t = math.floor(dfhack.getTickCount() / 40)  -- its own clock, so it plays while paused
+    -- bodies without hands only walk, attack and tremble
+    local name = plan == 'humanoid' and DEMO[(index - 1) % #DEMO + 1] or ({'walk', 'attack', 'shake'})[(index - 1) % 3 + 1]
+    if name == 'walk' then
+        local i = floor(t / 6) % 4
+        return motions.walk(i), 'w' .. i
+    end
     if name == 'attack' then
         local pose, frame = motions.attack(t)
         return pose, 'a' .. frame
@@ -68,7 +78,7 @@ end
 
 local function drop_cache()
     for _, f in pairs(frames) do
-        for _, h in pairs(f) do dfhack.textures.deleteHandle(h) end
+        for _, tile in ipairs(f) do dfhack.textures.deleteHandle(tile[3]) end
     end
     frames, sources, tile_count = {}, {}, 0
 end
@@ -98,6 +108,46 @@ local function read_tile(address, canvas, tx, ty)
         local row = (ty + y) * W + tx
         for x = 0, 31 do canvas[row + x + 1] = first:_displace(y * 32 + x).value end
     end
+end
+
+---------------------------------------------------------------- what kind of body
+
+-- Animals without a per unit sprite are drawn straight from their species' images.
+local function add_images(set, value)
+    if type(value) == 'number' then
+        if value > 0 then set[value] = true end
+        return
+    end
+    for i = 0, #value - 1 do add_images(set, value[i]) end
+end
+
+local function species_of(u)
+    local key = u.race .. ':' .. u.caste
+    local known = species[key]
+    if known then return known end
+    local raw = df.creature_raw.find(u.race)
+    local caste = raw.caste[u.caste]
+    local stance, grasp = 0, 0
+    for _, part in ipairs(caste.body_info.body_parts) do
+        if part.flags.STANCE then stance = stance + 1 end
+        if part.flags.GRASP then grasp = grasp + 1 end
+    end
+    known = {
+        id = raw.creature_id,
+        plan = creatures.plan(stance, grasp, caste.flags.FLIER, caste.flags.CAN_LEARN),
+        swims = caste.flags.CAN_SWIM or caste.flags.CAN_SWIM_INNATE or caste.flags.AQUATIC_UNDERSWIM,
+        images = {},
+    }
+    for _, holder in ipairs{raw, caste} do
+        -- a renamed field in a future version loses these images, not the mod
+        for _, field in ipairs{'graphics', 'caste_graphics'} do
+            for _, name in ipairs{'creature_texture_texpos', 'layer_unitless_texpos'} do
+                pcall(function() add_images(known.images, holder[field][name]) end)
+            end
+        end
+    end
+    species[key] = known
+    return known
 end
 
 ---------------------------------------------------------------- held weapon or tool
@@ -288,30 +338,28 @@ end
 
 ---------------------------------------------------------------- baking and drawing
 
-local function bake(source, key, pose, mirrored, off_x, off_y)
-    local img = poses.compose(source.parts, pose)
-    if mirrored then img = poses.mirror(img) end
-    local tiles = {}  -- cell index -> pixel array, only for tiles with something in them
-    for i = 0, W * H - 1 do
+-- img is a w x h image whose pixel (ox, oy) is the unit tile's top left corner
+local function bake(img, w, h, ox, oy, key, off_x, off_y)
+    local tiles = {}  -- tile key -> {tx, ty, pixels}, only for tiles with something in them
+    for i = 0, w * h - 1 do
         local p = img[i + 1]
         if p ~= 0 then
-            local x, y = i % W + off_x - OX, floor(i / W) + off_y - OY  -- relative to the unit tile
+            local x, y = i % w + off_x - ox, floor(i / w) + off_y - oy  -- relative to the unit tile
             local tx, ty = floor(x / 32), floor(y / 32)
-            local c = CELL_AT[ty * 3 + tx]
-            if c then
-                local pixels = tiles[c]
-                if not pixels then
-                    pixels = {}
-                    for n = 1, 1024 do pixels[n] = 0 end
-                    tiles[c] = pixels
-                end
-                pixels[(y - ty * 32) * 32 + (x - tx * 32) + 1] = p
+            local k = tile_key(tx, ty)
+            local tile = tiles[k]
+            if not tile then
+                local pixels = {}
+                for n = 1, 1024 do pixels[n] = 0 end
+                tile = {tx, ty, pixels}
+                tiles[k] = tile
             end
+            tile[3][(y - ty * 32) * 32 + (x - tx * 32) + 1] = p
         end
     end
     local frame = {}
-    for c, pixels in pairs(tiles) do
-        frame[c] = dfhack.textures.createTile(pixels, 32, 32)
+    for _, tile in pairs(tiles) do
+        frame[#frame+1] = {tile[1], tile[2], dfhack.textures.createTile(tile[3], 32, 32)}
         tile_count = tile_count + 1
     end
     frames[key] = frame
@@ -331,17 +379,24 @@ local function draw_unit(u, vp, tick, deadline, index)
     local function inside(x, y) return x >= 0 and x < dim_x and y >= 0 and y < dim_y end
     if not inside(wx, wy) then return end
 
-    local own = {}
+    local kind = species_of(u)
+    local own, composed = {}, false
     for i = 0, 2 do for j = 0, 1 do
         local t = u.texpos[i][j]
-        if t > 0 then own[t] = true end
+        if t > 0 then own[t], composed = true, true end
     end end
-    if not own[vp.screentexpos[wx * dim_y + wy]] then return end  -- hidden or covered
+    if not composed then own = kind.images end
+    if not own[vp.screentexpos[wx * dim_y + wy]] then  -- hidden, covered, or an image we do not know
+        unmatched[kind.id] = true
+        return
+    end
+    unmatched[kind.id] = nil
 
     local pose, pose_id, off_x, off_y, ax, ay = nil, nil, 0, 0, wx, wy
     local moving = not index and s.moved_at and tick - s.moved_at < s.len
+    local step, strike  -- the walk and attack frame numbers, for bodies without the limb rig
     if index then
-        pose, pose_id = demo_pose(index)
+        pose, pose_id = demo_pose(index, kind.plan)
     elseif moving then
         local progress = (tick - s.moved_at) / s.len
         local dx, dy = s.from_x - u.pos.x, s.from_y - u.pos.y
@@ -350,8 +405,8 @@ local function draw_unit(u, vp, tick, deadline, index)
         ax, ay = wx, wy + south
         off_x = quantize(dx * (1 - progress) * 32)
         off_y = quantize((dy * (1 - progress) - south) * 32)
-        local i = (s.steps * 2 + floor(progress * 2)) % 4
-        pose, pose_id = motions.walk(i), 'w' .. i
+        step = (s.steps * 2 + floor(progress * 2)) % 4
+        pose, pose_id = motions.walk(step), 'w' .. step
     else
         -- a field renamed by a future game version costs that one action, not the whole mod
         local ok, p, id = pcall(action_pose, u, s, tick)
@@ -382,19 +437,20 @@ local function draw_unit(u, vp, tick, deadline, index)
         end
     end
     if not cells[1] then return end
-    sig = table.concat(sig, ',')
-
-    local race = df.creature_raw.find(u.race)
-    if not (race and race.creature_id == 'DWARF' and dfhack.units.isAdult(u)) then
-        pose = {rigid=true, root=pose.root}  -- no limb table for this body yet: hop and lunge
-        pose_id = 'R' .. pose_id
-    end
+    sig = kind.plan .. ':' .. table.concat(sig, ',')
 
     -- the anchor must be free before we clear anything
     if ax ~= wx or ay ~= wy then
         if not inside(ax, ay) or vp.screentexpos[ax * dim_y + ay] ~= 0 then
             ax, ay, off_x, off_y = wx, wy, 0, 0
         end
+    end
+
+    -- only the dwarves and other humanoids have limbs; the rest move by regions of the sprite
+    local rig = kind.plan == 'humanoid'
+    if not rig then
+        step = step or (pose_id:match('^w%d') and tonumber(pose_id:sub(2)))
+        strike = pose_id:match('^a%d') and tonumber(pose_id:sub(2))
     end
 
     local key = table.concat({sig, pose_id, mirrored and 1 or 0, off_x, off_y}, '|')
@@ -408,21 +464,76 @@ local function draw_unit(u, vp, tick, deadline, index)
             for c, cell in pairs(cells) do
                 read_tile(cell.address, canvas, OX + CELLS[c][1] * 32, OY + CELLS[c][2] * 32)
             end
-            source = {parts=poses.cut(canvas, weapon_mask(canvas))}
+            source = {canvas=canvas, wide=(cells[2] or cells[6]) ~= nil}
             sources[sig] = source
         end
-        frame = bake(source, key, pose, mirrored, off_x, off_y)
+        local img, w, h, ox, oy
+        if rig then
+            if not source.parts then
+                local mask = not source.wide and weapon_mask(source.canvas) or nil
+                local box
+                if not (kind.id == 'DWARF' and dfhack.units.isAdult(u)) then
+                    local x0, y0, x1, y1 = creatures.bbox(source.canvas,
+                        not source.wide and OX or nil, not source.wide and OX + 31 or nil, mask)
+                    box = x0 and {x0, y0, x1, y1}
+                end
+                source.parts = poses.cut(source.canvas, mask, box)
+            end
+            img, w, h, ox, oy = poses.compose(source.parts, pose), W, H, OX, OY
+        else
+            local root = pose.root or {0, 0}
+            img = creatures.warp(source.canvas, kind.plan, step and 'walk' or strike and 'attack' or 'shift',
+                step or strike, root[1], root[2], kind.swims)
+            w, h, ox, oy = PW, PH, OX + PAD, OY + PAD
+        end
+        if mirrored then img = poses.mirror(img, w, h) end
+        frame = bake(img, w, h, ox, oy, key, off_x, off_y)
     end
 
     for _, cell in pairs(cells) do vp[cell.layer][cell.index] = 0 end
-    for c, handle in pairs(frame) do
-        local x, y = ax + CELLS[c][1], ay + CELLS[c][2]
+    for _, tile in ipairs(frame) do
+        local x, y = ax + tile[1], ay + tile[2]
         if inside(x, y) then
-            local layer = vp[CELLS[c][3]]
-            if layer[x * dim_y + y] == 0 then layer[x * dim_y + y] = dfhack.textures.getTexposByHandle(handle) end
+            -- the tile's own layer first; a glide can leave the six of them, then any free one serves
+            local at, c = x * dim_y + y, CELL_AT[tile_key(tile[1], tile[2])]
+            local layer = c and vp[CELLS[c][3]]
+            if not layer or layer[at] ~= 0 then
+                layer = nil
+                for _, cell in ipairs(CELLS) do
+                    if vp[cell[3]][at] == 0 then layer = vp[cell[3]] break end
+                end
+            end
+            if layer then layer[at] = dfhack.textures.getTexposByHandle(tile[3]) end
         end
     end
     stats.drawn = stats.drawn + 1
+end
+
+---------------------------------------------------------------- vermin
+
+-- Vermin are not units: whatever image sits on their layer flutters in place.
+local function draw_vermin(vp, tick, deadline)
+    local layer = vp.screentexpos_vermin
+    for i = 0, vp.dim_x * vp.dim_y - 1 do
+        local t = layer[i]
+        if t > 0 then
+            local frame = (floor(tick / 4) + i) % 4  -- each tile out of step with its neighbours
+            local key = 'v' .. t .. ':' .. frame
+            local baked = frames[key]
+            if not baked and os.clock() <= deadline then
+                local address = surface(t)
+                if address then
+                    local canvas = {}
+                    for n = 1, W * H do canvas[n] = 0 end
+                    read_tile(address, canvas, OX, OY)
+                    baked = bake(creatures.vermin(canvas, frame), W, H, OX, OY, key, 0, 0)
+                end
+            end
+            for _, tile in ipairs(baked or {}) do
+                if tile[1] == 0 and tile[2] == 0 then layer[i] = dfhack.textures.getTexposByHandle(tile[3]) end
+            end
+        end
+    end
 end
 
 local function render()
@@ -436,17 +547,18 @@ local function render()
     local index = 0
     for _, u in ipairs(units) do
         if dfhack.units.isActive(u) and not dfhack.units.isHidden(u) then
-            if demo and dfhack.units.isCitizen(u) then index = index + 1 end
-            draw_unit(u, vp, tick, deadline, demo and dfhack.units.isCitizen(u) and index or nil)
+            if demo then index = index + 1 end
+            draw_unit(u, vp, tick, deadline, demo and index or nil)
         end
     end
+    draw_vermin(vp, tick, deadline)
 end
 
 ---------------------------------------------------------------- overlay and command
 
 AnimatedOverlay = defclass(AnimatedOverlay, overlay.OverlayWidget)
 AnimatedOverlay.ATTRS{
-    desc='Animates walking, fighting and working units.',
+    desc='Animates every creature: walking, fighting and working.',
     default_enabled=true,
     default_pos={x=1, y=1},
     frame={w=1, h=1},
@@ -470,7 +582,7 @@ OVERLAY_WIDGETS = {animations=AnimatedOverlay}
 
 dfhack.onStateChange.animated_fortress = function(event)
     if event == SC_MAP_UNLOADED then
-        state, shapes = {}, nil
+        state, shapes, species, unmatched = {}, nil, {}, {}
         drop_cache()
     end
 end
@@ -485,4 +597,10 @@ end
 print(('animated-fortress: %s | frames %d, sprites drawn %d, poses baked %d, tiles %d, %.2f ms/frame (worst %.1f)'):format(
     failed and 'stopped by an error' or (enabled and 'on' or 'off'),
     stats.frames, stats.drawn, stats.baked, tile_count, stats.frames > 0 and stats.ms / stats.frames or 0, stats.worst))
+local names = {}
+for id in pairs(unmatched) do names[#names+1] = id end
+if #names > 0 then
+    table.sort(names)
+    print('on screen but not animated (covered by something, or unknown image): ' .. table.concat(names, ' '))
+end
 if failed then print(failed) end
