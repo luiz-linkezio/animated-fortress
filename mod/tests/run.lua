@@ -47,6 +47,6 @@ for y = 19, 26 do for x = 25, 31 do beard[y * 32 + x] = true end end
 assert(poses.weapon_score(beard, blade, outlined) < 0.2, 'unrelated pixels must not match')
 
 -- the actions that have their own handling are never in the quiet list by mistake
-assert(not jobs.QUIET_ACTIONS.Attack and jobs.QUIET_ACTIONS.Move)
+assert(not jobs.QUIET_ACTIONS.Attack and jobs.QUIET_ACTIONS.Move and jobs.QUIET_ACTIONS.None)
 
 print(('ok: %d distinct motion+tool animations'):format(n))

@@ -64,6 +64,7 @@ end
 -- unit actions that are not something to see by themselves. Attack is animated, Job follows
 -- JOBS above; any other action, including ones a future update adds, shakes actor and target.
 QUIET_ACTIONS = {
+    None=true,  -- empty action slots, present all the time
     Move=true, Job=true, Talk=true, Climb=true, Jump=true, HoldTerrain=true, ReleaseTerrain=true,
     Unsteady=true, Dodge=true, Recover=true, StandUp=true, LieDown=true, JobRecover=true,
     PostShootRecovery=true,
