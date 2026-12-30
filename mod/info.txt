@@ -11,3 +11,5 @@
 [STEAM_TAG:dfhack]
 [STEAM_TAG:graphics]
 [STEAM_CHANGELOG:0.1.1 - while paused, creatures are drawn on their real tile.]
+
+[STEAM_FILE_ID:3866149296]
