@@ -6,7 +6,7 @@
 [AUTHOR:linkezio]
 [NAME:Animated Fortress]
 [DESCRIPTION:Animation for every creature, plus water, magma, weather, smoke and cave-ins. Requires DFHack. Visual only, no raws or save changes.]
-[STEAM_TITLE:Animated Fortress - animations]
+[STEAM_TITLE:Animated Fortress]
 [STEAM_DESCRIPTION:Every creature is animated. Dwarves and other humanoids walk, fight and work with moving arms, legs and tools, and each trade has its own motion. Beasts step, flap, slither or squash. Water flows, magma bubbles, rain and snow fall, smoke churns and cave-ins drop rubble. Requires DFHack. Visual only, so it changes no raws and nothing in your save.]
 [STEAM_TAG:dfhack]
 [STEAM_TAG:graphics]
